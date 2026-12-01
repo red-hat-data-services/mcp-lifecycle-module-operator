@@ -60,7 +60,7 @@ and/or `podSelector`).
 For example, to admit clients in `my-client-ns` while keeping verification working:
 
 ```yaml
-apiVersion: mcp.x-k8s.io/v1beta1
+apiVersion: mcp.x-k8s.io/v1
 kind: MCPServer
 metadata:
   name: my-server
@@ -96,5 +96,5 @@ necessarily enforced (enforcement still depends on the network plugin, as noted
 above).
 
 > Note: the handshake-based `Verified` condition and `NetworkPolicyRestricted` are
-> surfaced on the `mcp.x-k8s.io/v1beta1` representation. The deprecated
+> surfaced on the `mcp.x-k8s.io/v1` representation. The deprecated
 > `v1alpha1` conversion drops `Verified` and renames `Available` to `Ready`.

@@ -23,16 +23,19 @@ import (
 	"strings"
 	"testing"
 
+	extv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	k8serr "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	fakedynamic "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	clienttesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	platformcommon "github.com/opendatahub-io/odh-platform-utilities/api/common"
 
@@ -72,7 +75,15 @@ func newStorageMigrationDiscovery(served bool) discovery.DiscoveryInterface {
 // newStorageMigrationReconciler builds a reconciler wired with only the fields
 // reconcileStorageMigration touches (the dynamic and discovery clients).
 func newStorageMigrationReconciler(dyn *fakedynamic.FakeDynamicClient, served bool) *MCPLifecycleOperatorReconciler {
+	crd := &extv1.CustomResourceDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "mcpservers.mcp.x-k8s.io"},
+		Spec: extv1.CustomResourceDefinitionSpec{Versions: []extv1.CustomResourceDefinitionVersion{
+			{Name: "v1", Storage: true},
+			{Name: "v1beta1", Storage: false},
+		}},
+	}
 	return &MCPLifecycleOperatorReconciler{
+		Client:          fake.NewClientBuilder().WithScheme(testScheme).WithObjects(crd).Build(),
 		Scheme:          testScheme,
 		DynamicClient:   dyn,
 		DiscoveryClient: newStorageMigrationDiscovery(served),
@@ -106,7 +117,7 @@ func newSVM(conditions ...map[string]interface{}) *unstructured.Unstructured {
 		"spec": map[string]interface{}{
 			"resource": map[string]interface{}{
 				"group":    "mcp.x-k8s.io",
-				"version":  "v1beta1",
+				"version":  "v1",
 				"resource": "mcpservers",
 			},
 		},
@@ -200,6 +211,169 @@ func TestReconcileStorageMigration_SettledSkipsAPICalls(t *testing.T) {
 	}
 }
 
+// A v1beta1-era success marker must trigger a new v1 migration without
+// deleting the completed migration for the previous storage version.
+func TestReconcileStorageMigration_LegacySuccessStartsV1Migration(t *testing.T) {
+	old := newSVM(svmCondition(svmConditionSucceeded, "True", ""))
+	old.SetName("mcpservers-v1beta1")
+	if err := unstructured.SetNestedField(old.Object, "v1beta1", "spec", "resource", "version"); err != nil {
+		t.Fatal(err)
+	}
+	dyn := newStorageMigrationDynamicClient(old)
+	cr := newTestCR()
+	cm := v1alpha1.NewConditionsManager(cr, cr.Generation)
+	cm.MarkTrueWithReason(v1alpha1.ConditionMCPServerStorageMigrated, "StorageMigrationSucceeded")
+
+	r := newStorageMigrationReconciler(dyn, true)
+	res := r.reconcileStorageMigration(context.Background(), cr, cm)
+	if res.RequeueAfter != storageMigrationRequeueDelay {
+		t.Errorf("expected requeue for new v1 migration, got %s", res.RequeueAfter)
+	}
+	assertMigrationCondition(t, cr, metav1.ConditionFalse, reasonStorageMigrationRunning)
+	if got := countStorageMigrationVerb(dyn, "create"); got != 1 {
+		t.Errorf("expected one v1 migration create, got %d", got)
+	}
+	if !storageMigrationExists(t, dyn) {
+		t.Error("expected the new v1 migration to exist")
+	}
+	if _, err := dyn.Resource(storageVersionMigrationGVR).Get(context.Background(), old.GetName(), metav1.GetOptions{}); err != nil {
+		t.Errorf("previous v1beta1 migration was removed: %v", err)
+	}
+
+	newMigration, err := dyn.Resource(storageVersionMigrationGVR).Get(context.Background(), storageMigrationName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedSlice(newMigration.Object,
+		[]interface{}{svmCondition(svmConditionSucceeded, "True", "")}, "status", "conditions"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dyn.Resource(storageVersionMigrationGVR).Update(context.Background(), newMigration, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	res = r.reconcileStorageMigration(context.Background(), cr, cm)
+	if res.RequeueAfter != 0 {
+		t.Errorf("completed v1 migration should not requeue, got %s", res.RequeueAfter)
+	}
+	assertMigrationCondition(t, cr, metav1.ConditionTrue, reasonStorageMigrationSucceeded)
+	if !storageMigrationSettled(cr) {
+		t.Error("v1 migration should be settled after the new migration succeeds")
+	}
+}
+
+func TestReconcile_DemotesLegacyMigrationBeforeEarlyReturn(t *testing.T) {
+	cr := newTestCR()
+	v1alpha1.NewConditionsManager(cr, cr.Generation).
+		MarkTrueWithReason(v1alpha1.ConditionMCPServerStorageMigrated, "StorageMigrationSucceeded")
+	r := newTestReconciler(fake.NewClientBuilder().WithScheme(testScheme).Build(), nil, "")
+	// The missing cert-manager CRD returns before the migration step.
+	if _, err := r.reconcile(context.Background(), cr); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationCondition(t, cr, metav1.ConditionFalse, reasonStorageMigrationPending)
+}
+
+func TestDeleteStorageMigrationsOnRemoval(t *testing.T) {
+	cr := newTestCR()
+	cr.UID = "cr-uid"
+	owner := *metav1.NewControllerRef(cr, v1alpha1.GroupVersion.WithKind("MCPLifecycleOperator"))
+	current := newSVM()
+	current.SetUID(types.UID("v1-migration-uid"))
+	current.SetOwnerReferences([]metav1.OwnerReference{owner})
+	legacy := newSVM()
+	legacy.SetName(legacyStorageMigrationName)
+	legacy.SetUID(types.UID("v1beta1-migration-uid"))
+	legacy.SetOwnerReferences([]metav1.OwnerReference{owner})
+	dyn := newStorageMigrationDynamicClient(current, legacy)
+	wantUIDs := map[string]types.UID{
+		storageMigrationName:       current.GetUID(),
+		legacyStorageMigrationName: legacy.GetUID(),
+	}
+	dyn.PrependReactor("delete", "storageversionmigrations", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		deletion := action.(clienttesting.DeleteAction)
+		preconditions := deletion.GetDeleteOptions().Preconditions
+		if preconditions == nil || preconditions.UID == nil || *preconditions.UID != wantUIDs[deletion.GetName()] {
+			t.Errorf("delete of %s did not require its inspected UID", deletion.GetName())
+		}
+		return false, nil, nil
+	})
+	r := newStorageMigrationReconciler(dyn, true)
+
+	if err := r.deleteStorageMigrationsOnRemoval(context.Background(), cr); err != nil {
+		t.Fatalf("removing migrations: %v", err)
+	}
+	for _, name := range []string{storageMigrationName, legacyStorageMigrationName} {
+		_, err := dyn.Resource(storageVersionMigrationGVR).Get(context.Background(), name, metav1.GetOptions{})
+		if !k8serr.IsNotFound(err) {
+			t.Errorf("migration %s still exists or get failed unexpectedly: %v", name, err)
+		}
+	}
+	if err := r.deleteStorageMigrationsOnRemoval(context.Background(), cr); err != nil {
+		t.Errorf("repeated removal should tolerate missing migrations: %v", err)
+	}
+}
+
+func TestDeleteStorageMigrationsOnRemoval_PreservesManualObject(t *testing.T) {
+	manual := newSVM()
+	dyn := newStorageMigrationDynamicClient(manual)
+	r := newStorageMigrationReconciler(dyn, true)
+	if err := r.deleteStorageMigrationsOnRemoval(context.Background(), newTestCR()); err != nil {
+		t.Fatal(err)
+	}
+	if !storageMigrationExists(t, dyn) {
+		t.Error("manually applied migration should remain")
+	}
+}
+
+func TestDeleteStorageMigrationsOnRemoval_ContinuesAfterDeleteError(t *testing.T) {
+	cr := newTestCR()
+	cr.UID = "cr-uid"
+	owner := *metav1.NewControllerRef(cr, v1alpha1.GroupVersion.WithKind("MCPLifecycleOperator"))
+	current := newSVM()
+	current.SetOwnerReferences([]metav1.OwnerReference{owner})
+	legacy := newSVM()
+	legacy.SetName(legacyStorageMigrationName)
+	legacy.SetOwnerReferences([]metav1.OwnerReference{owner})
+	dyn := newStorageMigrationDynamicClient(current, legacy)
+	dyn.PrependReactor("delete", "storageversionmigrations", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		if action.(clienttesting.DeleteAction).GetName() == storageMigrationName {
+			return true, nil, errors.New("delete denied")
+		}
+		return false, nil, nil
+	})
+	r := newStorageMigrationReconciler(dyn, true)
+	if err := r.deleteStorageMigrationsOnRemoval(context.Background(), cr); err == nil || !strings.Contains(err.Error(), "delete denied") {
+		t.Errorf("expected v1 deletion failure, got %v", err)
+	}
+	if _, err := dyn.Resource(storageVersionMigrationGVR).Get(context.Background(), legacyStorageMigrationName, metav1.GetOptions{}); !k8serr.IsNotFound(err) {
+		t.Errorf("legacy migration was not deleted after v1 deletion failed: %v", err)
+	}
+}
+
+func TestReconcile_RemovedDeletesBothStorageMigrations(t *testing.T) {
+	cr := newTestCR()
+	cr.UID = "cr-uid"
+	cr.Spec.ManagementState = platformcommon.Removed
+	owner := *metav1.NewControllerRef(cr, v1alpha1.GroupVersion.WithKind("MCPLifecycleOperator"))
+	current := newSVM()
+	current.SetOwnerReferences([]metav1.OwnerReference{owner})
+	legacy := newSVM()
+	legacy.SetName(legacyStorageMigrationName)
+	legacy.SetOwnerReferences([]metav1.OwnerReference{owner})
+	dyn := newStorageMigrationDynamicClient(current, legacy)
+	r := newTestReconcilerFull(nil, "", cr)
+	r.DynamicClient = dyn
+
+	if _, err := r.reconcile(context.Background(), cr); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{storageMigrationName, legacyStorageMigrationName} {
+		if _, err := dyn.Resource(storageVersionMigrationGVR).Get(context.Background(), name, metav1.GetOptions{}); !k8serr.IsNotFound(err) {
+			t.Errorf("migration %s still exists or get failed unexpectedly: %v", name, err)
+		}
+	}
+}
+
 // C3: the migration is absent -> create it (owned by the CR) and report Running
 // with a requeue.
 func TestReconcileStorageMigration_CreatesWhenAbsent(t *testing.T) {
@@ -221,7 +395,7 @@ func TestReconcileStorageMigration_CreatesWhenAbsent(t *testing.T) {
 		t.Fatalf("expected StorageVersionMigration to have been created: %v", err)
 	}
 	spec, _, _ := unstructured.NestedMap(got.Object, "spec", "resource")
-	if spec["group"] != "mcp.x-k8s.io" || spec["version"] != "v1beta1" || spec["resource"] != "mcpservers" {
+	if spec["group"] != "mcp.x-k8s.io" || spec["version"] != "v1" || spec["resource"] != "mcpservers" {
 		t.Errorf("unexpected spec.resource: %v", spec)
 	}
 
@@ -314,6 +488,40 @@ func TestReconcileStorageMigration_PendingWhenAPIAbsent(t *testing.T) {
 	assertMigrationCondition(t, cr, metav1.ConditionFalse, reasonStorageMigrationPending)
 	if len(dyn.Actions()) != 0 {
 		t.Errorf("must not touch the dynamic client when the API is absent, got %v", dyn.Actions())
+	}
+}
+
+func TestReconcileStorageMigration_WaitsForV1Storage(t *testing.T) {
+	dyn := newStorageMigrationDynamicClient()
+	r := newStorageMigrationReconciler(dyn, true)
+	crd := &extv1.CustomResourceDefinition{}
+	if err := r.Get(context.Background(), types.NamespacedName{Name: "mcpservers.mcp.x-k8s.io"}, crd); err != nil {
+		t.Fatal(err)
+	}
+	crd.Spec.Versions[0].Storage = false
+	crd.Spec.Versions[1].Storage = true
+	if err := r.Update(context.Background(), crd); err != nil {
+		t.Fatal(err)
+	}
+	cr := newTestCR()
+	cm := v1alpha1.NewConditionsManager(cr, cr.Generation)
+	res := r.reconcileStorageMigration(context.Background(), cr, cm)
+	if res.RequeueAfter != storageMigrationRequeueDelay {
+		t.Errorf("expected requeue while v1 is not storage, got %s", res.RequeueAfter)
+	}
+	assertMigrationCondition(t, cr, metav1.ConditionFalse, reasonStorageMigrationPending)
+	if got := countStorageMigrationVerb(dyn, "create"); got != 0 {
+		t.Errorf("created migration before v1 became storage: %d", got)
+	}
+
+	crd.Spec.Versions[0].Storage = true
+	crd.Spec.Versions[1].Storage = false
+	if err := r.Update(context.Background(), crd); err != nil {
+		t.Fatal(err)
+	}
+	r.reconcileStorageMigration(context.Background(), cr, cm)
+	if got := countStorageMigrationVerb(dyn, "create"); got != 1 {
+		t.Errorf("expected migration after v1 became storage, got %d creates", got)
 	}
 }
 
@@ -428,6 +636,9 @@ func TestStorageMigrationSucceeded_OnlyOnSuccess(t *testing.T) {
 		{"succeeded", func(cm *v1alpha1.ConditionsManager) {
 			cm.MarkTrueWithReason(v1alpha1.ConditionMCPServerStorageMigrated, reasonStorageMigrationSucceeded)
 		}, true},
+		{"legacy v1beta1 success", func(cm *v1alpha1.ConditionsManager) {
+			cm.MarkTrueWithReason(v1alpha1.ConditionMCPServerStorageMigrated, "StorageMigrationSucceeded")
+		}, false},
 	}
 
 	for _, tc := range cases {

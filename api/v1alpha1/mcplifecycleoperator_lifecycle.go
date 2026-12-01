@@ -26,7 +26,8 @@ const (
 	ConditionMCPLifecycleOperatorAvailable = "MCPLifecycleOperatorAvailable"
 
 	// ConditionMCPServerStorageMigrated reports the outcome of the stored
-	// MCPServer storage-version migration to v1beta1. It is intentionally
+	// MCPServer storage-version migration to v1. Its reason distinguishes this
+	// migration from a prior successful migration to v1beta1. It is intentionally
 	// EXCLUDED from featureConditionTypes below so AggregateReady never folds
 	// it into Ready/Degraded/ProvisioningSucceeded: a pending, running, or
 	// failed migration is observable but never degrades operand readiness.

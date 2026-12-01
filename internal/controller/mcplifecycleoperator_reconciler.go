@@ -177,7 +177,7 @@ type platformConfig struct {
 // +kubebuilder:rbac:groups=monitoring.coreos.com,resources=servicemonitors,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:urls=/metrics,verbs=get
 // The reconciler drives a StorageVersionMigration to re-encode stored MCPServer
-// objects to v1beta1 (migration.k8s.io, provided on OpenShift by the
+// objects to v1 (migration.k8s.io, provided on OpenShift by the
 // storage-version migrator).
 // +kubebuilder:rbac:groups=migration.k8s.io,resources=storageversionmigrations,verbs=create;delete;get
 
@@ -227,6 +227,14 @@ func (r *MCPLifecycleOperatorReconciler) reconcile(ctx context.Context, cr *v1al
 	pc := r.getPlatformConfig(ctx)
 
 	defer r.updateBaseStatus(cr, cm, pc)
+	// A successful v1beta1-era migration does not prove objects were rewritten
+	// to v1. Clear the legacy success before any gate can return, so observers
+	// cannot mistake it for completion of the new migration.
+	if condition := libconditions.FindStatusCondition(cr, v1alpha1.ConditionMCPServerStorageMigrated); condition != nil &&
+		condition.Status == metav1.ConditionTrue && condition.Reason != reasonStorageMigrationSucceeded {
+		cm.MarkFalse(v1alpha1.ConditionMCPServerStorageMigrated, reasonStorageMigrationPending,
+			"v1 storage migration has not completed")
+	}
 
 	if cr.Spec.ManagementState == platformcommon.Removed {
 		return r.handleRemoved(ctx, cr, cm)
@@ -357,7 +365,7 @@ func (r *MCPLifecycleOperatorReconciler) reconcile(ctx context.Context, cr *v1al
 	}
 
 	// Drive the storage-version migration of stored MCPServer objects to
-	// v1beta1. This runs last and is deliberately independent of operand
+	// v1. This runs last and is deliberately independent of operand
 	// readiness: reconcileStorageMigration only sets its own
 	// MCPServerStorageMigrated condition (excluded from AggregateReady) and
 	// never returns an error, so a pending/running/failed migration never
@@ -453,8 +461,8 @@ func (r *MCPLifecycleOperatorReconciler) handleRemoved(ctx context.Context, cr *
 	// operand namespace. The StorageVersionMigration is cluster-scoped and not
 	// carrying that label, so it is invisible to that sweep and would linger on
 	// Removed (its ownerReference only fires on CR deletion, not on Removed).
-	// Delete it explicitly.
-	if err := r.deleteStorageMigration(ctx); err != nil && !k8serr.IsNotFound(err) {
+	// Delete both the current and legacy migration objects explicitly.
+	if err := r.deleteStorageMigrationsOnRemoval(ctx, cr); err != nil {
 		log.Error(err, "Failed to delete the storage-version migration, will retry on next reconcile")
 
 		return ctrl.Result{RequeueAfter: defaultRequeueDelay}, fmt.Errorf("deleting storage-version migration: %w", err)

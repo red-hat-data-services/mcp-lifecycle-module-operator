@@ -18,14 +18,17 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
 
+	extv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	k8serr "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -38,11 +41,15 @@ const (
 	// storageMigrationName is the fixed name of the StorageVersionMigration this
 	// operator drives. It matches the vendored reference manifest so an operator
 	// applying it manually and the reconciler converge on the same object.
-	storageMigrationName = "mcpservers-v1beta1"
+	storageMigrationName = "mcpservers-v1"
+	// Previous releases created this migration; Removed must clean it up too.
+	legacyStorageMigrationName = "mcpservers-v1beta1"
 
-	reasonStorageMigrationPending   = "StorageMigrationPending"
-	reasonStorageMigrationRunning   = "StorageMigrationRunning"
-	reasonStorageMigrationSucceeded = "StorageMigrationSucceeded"
+	reasonStorageMigrationPending = "StorageMigrationPending"
+	reasonStorageMigrationRunning = "StorageMigrationRunning"
+	// The v1-specific reason prevents a successful v1beta1-era migration from
+	// suppressing the new migration after v1 becomes the storage version.
+	reasonStorageMigrationSucceeded = "V1StorageMigrationSucceeded"
 	reasonStorageMigrationFailed    = "StorageMigrationFailed"
 
 	// Condition types the storage-version migrator sets on the
@@ -60,7 +67,7 @@ const (
 	// storageMigrationPendingMessage is surfaced while the migration.k8s.io API
 	// is not served, so the condition is actionable rather than a hard failure.
 	storageMigrationPendingMessage = "The migration.k8s.io storage-version migrator API is not available yet; " +
-		"install the storage-version migrator to migrate stored MCPServer objects to v1beta1"
+		"install the storage-version migrator to migrate stored MCPServer objects to v1"
 
 	// storageMigrationAttemptAnnotation records how many times this operator has
 	// created the migration. It is carried on the object and threaded through
@@ -86,7 +93,7 @@ var storageVersionMigrationGVR = schema.GroupVersionResource{
 }
 
 // reconcileStorageMigration drives and observes the storage-version migration of
-// stored MCPServer objects to v1beta1. It creates a StorageVersionMigration (at
+// stored MCPServer objects to v1. It creates a StorageVersionMigration (at
 // most once) and maps its outcome onto the standalone MCPServerStorageMigrated
 // condition. It never returns an error and never touches the operand-availability
 // conditions or re-runs AggregateReady: a pending, running, or failed migration
@@ -103,6 +110,32 @@ func (r *MCPLifecycleOperatorReconciler) reconcileStorageMigration(
 	// C1: already succeeded - steady state, skip all migration.k8s.io API calls.
 	if storageMigrationSettled(cr) {
 		return ctrl.Result{}
+	}
+	// The SVM resource version selects the API endpoint to rewrite through; it
+	// does not select the storage encoding. Wait until the CRD actually stores
+	// MCPServers as v1 before creating a durable v1 success marker.
+	crd := &extv1.CustomResourceDefinition{}
+	if err := r.Get(ctx, types.NamespacedName{Name: "mcpservers.mcp.x-k8s.io"}, crd); err != nil {
+		if k8serr.IsNotFound(err) {
+			cm.MarkFalse(v1alpha1.ConditionMCPServerStorageMigrated, reasonStorageMigrationPending,
+				"MCPServer CRD is not installed yet; waiting to migrate stored objects to v1")
+		} else {
+			cm.MarkFalse(v1alpha1.ConditionMCPServerStorageMigrated, reasonStorageMigrationFailed,
+				fmt.Sprintf("Checking MCPServer storage version: %v", err))
+		}
+		return ctrl.Result{RequeueAfter: storageMigrationRequeueDelay}
+	}
+	storageV1 := false
+	for _, version := range crd.Spec.Versions {
+		if version.Name == "v1" && version.Storage {
+			storageV1 = true
+			break
+		}
+	}
+	if !storageV1 {
+		cm.MarkFalse(v1alpha1.ConditionMCPServerStorageMigrated, reasonStorageMigrationPending,
+			"MCPServer CRD does not store objects as v1 yet; waiting to migrate")
+		return ctrl.Result{RequeueAfter: storageMigrationRequeueDelay}
 	}
 
 	// C2: the migration.k8s.io API is not served (migrator absent). The dynamic
@@ -190,7 +223,7 @@ func (r *MCPLifecycleOperatorReconciler) createStorageMigration(
 		"spec": map[string]interface{}{
 			"resource": map[string]interface{}{
 				"group":    "mcp.x-k8s.io",
-				"version":  "v1beta1",
+				"version":  "v1",
 				"resource": "mcpservers",
 			},
 		},
@@ -271,8 +304,40 @@ func (r *MCPLifecycleOperatorReconciler) observeStorageMigration(
 // deleteStorageMigration removes the StorageVersionMigration so the next
 // reconcile can recreate a fresh one.
 func (r *MCPLifecycleOperatorReconciler) deleteStorageMigration(ctx context.Context) error {
+	return r.deleteStorageMigrationByName(ctx, storageMigrationName)
+}
+
+func (r *MCPLifecycleOperatorReconciler) deleteStorageMigrationByName(ctx context.Context, name string) error {
 	return r.DynamicClient.Resource(storageVersionMigrationGVR).
-		Delete(ctx, storageMigrationName, metav1.DeleteOptions{})
+		Delete(ctx, name, metav1.DeleteOptions{})
+}
+
+// deleteStorageMigrationsOnRemoval cleans up both generations when owned by
+// this CR. An admin-applied migration with the same name is left intact.
+// Normal reconciliation and failed-migration retries operate only on v1.
+func (r *MCPLifecycleOperatorReconciler) deleteStorageMigrationsOnRemoval(ctx context.Context, cr *v1alpha1.MCPLifecycleOperator) error {
+	var errs []error
+	for _, name := range []string{storageMigrationName, legacyStorageMigrationName} {
+		obj, err := r.DynamicClient.Resource(storageVersionMigrationGVR).Get(ctx, name, metav1.GetOptions{})
+		if k8serr.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("getting %s: %w", name, err))
+			continue
+		}
+		owner := metav1.GetControllerOf(obj)
+		if owner == nil || owner.UID != cr.UID {
+			continue
+		}
+		// A same-name replacement after the Get must not be deleted.
+		uid := obj.GetUID()
+		if err := r.DynamicClient.Resource(storageVersionMigrationGVR).Delete(ctx, name,
+			metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}}); err != nil && !k8serr.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("deleting %s: %w", name, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // storageMigrationAttempt reads the attempt counter this operator stamped on the
@@ -292,22 +357,23 @@ func storageMigrationAttempt(obj *unstructured.Unstructured) int {
 	return n
 }
 
-// storageMigrationSettled reports whether the MCPServerStorageMigrated condition
-// is already True, so steady-state reconciles skip all migration.k8s.io API calls.
+// storageMigrationSettled reports whether the v1 migration succeeded, so
+// steady-state reconciles skip all migration.k8s.io API calls. A True marker
+// from the earlier v1beta1 migration does not settle the v1 migration.
 func storageMigrationSettled(cr *v1alpha1.MCPLifecycleOperator) bool {
 	return storageMigrationSucceeded(cr)
 }
 
 // storageMigrationSucceeded reports whether the completion signal is asserted
-// (MCPServerStorageMigrated == True). This is the durable signal the later
-// (out-of-scope, upstream) v1alpha1-removal step gates on: it must proceed only
-// when this is True. The condition is set True exclusively in the Succeeded
+// (MCPServerStorageMigrated == True with the v1 reason). This is the durable
+// signal the later (out-of-scope, upstream) v1alpha1-removal step gates on: it
+// must proceed only when this is True. The condition is set True exclusively in the Succeeded
 // branch of observeStorageMigration, so it can never report complete while the
 // migration is pending, running, or failed.
 func storageMigrationSucceeded(cr *v1alpha1.MCPLifecycleOperator) bool {
 	c := libconditions.FindStatusCondition(cr, v1alpha1.ConditionMCPServerStorageMigrated)
 
-	return c != nil && c.Status == metav1.ConditionTrue
+	return c != nil && c.Status == metav1.ConditionTrue && c.Reason == reasonStorageMigrationSucceeded
 }
 
 // migrationConditionTrue reports whether the migrator's status.conditions holds

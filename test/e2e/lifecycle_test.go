@@ -92,7 +92,6 @@ func TestE2ELifecycleRemovedReinstall(t *testing.T) {
 	t.Log("Creating an MCPServer whose identity and spec must survive reinstallation")
 	fixtureNamespace := createTestNamespace(t, ctx, "mcplmo-e2e-retention-")
 	server := newMCPServer(fixtureNamespace, "retained", nil)
-	server.SetAPIVersion("mcp.x-k8s.io/v1beta1")
 	g.Expect(unstructured.SetNestedField(server.Object, int64(0), "spec", "runtime", "replicas")).To(Succeed())
 	g.Eventually(func(g Gomega) {
 		err := k8sClient.Create(ctx, server.DeepCopy())
