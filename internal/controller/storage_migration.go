@@ -45,8 +45,9 @@ const (
 	// Previous releases created this migration; Removed must clean it up too.
 	legacyStorageMigrationName = "mcpservers-v1beta1"
 
-	reasonStorageMigrationPending = "StorageMigrationPending"
-	reasonStorageMigrationRunning = "StorageMigrationRunning"
+	reasonStorageMigrationPending   = "StorageMigrationPending"
+	reasonStorageMigrationRunning   = "StorageMigrationRunning"
+	reasonStorageVersionCheckFailed = "StorageVersionCheckFailed"
 	// The v1-specific reason prevents a successful v1beta1-era migration from
 	// suppressing the new migration after v1 becomes the storage version.
 	reasonStorageMigrationSucceeded = "V1StorageMigrationSucceeded"
@@ -120,7 +121,7 @@ func (r *MCPLifecycleOperatorReconciler) reconcileStorageMigration(
 			cm.MarkFalse(v1alpha1.ConditionMCPServerStorageMigrated, reasonStorageMigrationPending,
 				"MCPServer CRD is not installed yet; waiting to migrate stored objects to v1")
 		} else {
-			cm.MarkFalse(v1alpha1.ConditionMCPServerStorageMigrated, reasonStorageMigrationFailed,
+			cm.MarkFalse(v1alpha1.ConditionMCPServerStorageMigrated, reasonStorageVersionCheckFailed,
 				fmt.Sprintf("Checking MCPServer storage version: %v", err))
 		}
 		return ctrl.Result{RequeueAfter: storageMigrationRequeueDelay}

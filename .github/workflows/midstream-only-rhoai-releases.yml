@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   provision:
-    uses: opendatahub-io/mcp-lifecycle-operator/.github/workflows/midstream-only-rhoai-releases.yml@main
+    uses: opendatahub-io/mcp-lifecycle-operator/.github/workflows/midstream-only-rhoai-releases.yml@62532693e5778a7ed401894e7ff466c91f29b7a9 # main
     with:
       downstream-repository: red-hat-data-services/mcp-lifecycle-module-operator
       manifest-prefix: odh-mcp-lifecycle-module-operator

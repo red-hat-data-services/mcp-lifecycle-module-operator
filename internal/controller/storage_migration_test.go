@@ -35,7 +35,9 @@ import (
 	fakedynamic "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	clienttesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	platformcommon "github.com/opendatahub-io/odh-platform-utilities/api/common"
 
@@ -522,6 +524,29 @@ func TestReconcileStorageMigration_WaitsForV1Storage(t *testing.T) {
 	r.reconcileStorageMigration(context.Background(), cr, cm)
 	if got := countStorageMigrationVerb(dyn, "create"); got != 1 {
 		t.Errorf("expected migration after v1 became storage, got %d creates", got)
+	}
+}
+
+func TestReconcileStorageMigration_CRDReadErrorHasCheckReason(t *testing.T) {
+	dyn := newStorageMigrationDynamicClient()
+	r := newStorageMigrationReconciler(dyn, true)
+	r.Client = fake.NewClientBuilder().WithScheme(testScheme).WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+			return errors.New("CRD read denied")
+		},
+	}).Build()
+	cr := newTestCR()
+	cm := v1alpha1.NewConditionsManager(cr, cr.Generation)
+	res := r.reconcileStorageMigration(context.Background(), cr, cm)
+	if res.RequeueAfter != storageMigrationRequeueDelay {
+		t.Errorf("expected retry after CRD read error, got %s", res.RequeueAfter)
+	}
+	condition := assertMigrationCondition(t, cr, metav1.ConditionFalse, reasonStorageVersionCheckFailed)
+	if !strings.Contains(condition.Message, "CRD read denied") {
+		t.Errorf("condition message does not identify the read error: %q", condition.Message)
+	}
+	if got := countStorageMigrationVerb(dyn, "create"); got != 0 {
+		t.Errorf("created migration after CRD check failed: %d", got)
 	}
 }
 
