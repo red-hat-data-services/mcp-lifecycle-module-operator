@@ -8127,7 +8127,7 @@ spec:
               fieldPath: metadata.namespace
         - name: GOMEMLIMIT
           value: 460MiB
-        image: quay.io/opendatahub/odh-mcp-lifecycle-operator@sha256:20bba022f1f8d6a535edd5c8792f149138285c6531a2f4a2708eeb8ccd958eca
+        image: quay.io/opendatahub/odh-mcp-lifecycle-operator@sha256:9326643bc10da766efd1c42d1c531923d84b2cedbfdbcc8071c800707464d862
         livenessProbe:
           httpGet:
             path: /healthz
