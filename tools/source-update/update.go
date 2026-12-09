@@ -159,7 +159,7 @@ func update(root, ref string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	defer cleanupStage(stage)
 	checkout := filepath.Join(stage, "resolve")
 	commit, err := sourceCommit(ref, checkout, repo)
 	if err != nil {
@@ -170,7 +170,7 @@ func update(root, ref string) error {
 		return err
 	}
 	if originCommit != commit {
-		return fmt.Errorf("Go resolved %s@%s to source %s", fork, commit, originCommit)
+		return fmt.Errorf("module %s@%s resolved to source %s", fork, commit, originCommit)
 	}
 	selectedImage, err := resolveImage(originCommit)
 	if err != nil {
@@ -245,6 +245,12 @@ func installerDiffers(actual, expected string) bool {
 	return actualErr != nil || expectedErr != nil || !bytes.Equal(actualData, expectedData)
 }
 
+func cleanupStage(stage string) {
+	if err := os.RemoveAll(stage); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: clean up operand staging directory %s: %v\n", stage, err)
+	}
+}
+
 func verify(root string) error {
 	modJSON, err := command(root, true, "go", "mod", "edit", "-json")
 	if err != nil {
@@ -258,7 +264,7 @@ func verify(root string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	defer cleanupStage(stage)
 	version, commit, err := moduleVersion(pinned, stage)
 	if err != nil {
 		return err
@@ -271,7 +277,7 @@ func verify(root string) error {
 		return err
 	}
 	if commit != pin.SourceCommit {
-		return fmt.Errorf("Go source %s@%s resolves to %s, operand image record pins %s", fork, pinned, commit, pin.SourceCommit)
+		return fmt.Errorf("module %s@%s resolves to %s, operand image record pins %s", fork, pinned, commit, pin.SourceCommit)
 	}
 	configStage, installerStage, err := generate(pin.SourceCommit, pin.Image, stage)
 	if err != nil {

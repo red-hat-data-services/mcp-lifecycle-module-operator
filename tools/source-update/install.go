@@ -115,20 +115,22 @@ func cleanupEntries(entries []installEntry) error {
 	return errors.Join(errs...)
 }
 
-func restoreFile(path string, data []byte, mode fs.FileMode) error {
+func restoreFile(path string, data []byte, mode fs.FileMode) (err error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".operand-restore-")
 	if err != nil {
 		return err
 	}
 	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
+	defer func() {
+		if cleanupErr := os.Remove(tmpName); cleanupErr != nil && !errors.Is(cleanupErr, fs.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove temporary restore file: %w", cleanupErr))
+		}
+	}()
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
+		return errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
+		return errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Close(); err != nil {
 		return err

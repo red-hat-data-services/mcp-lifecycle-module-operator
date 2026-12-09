@@ -89,7 +89,10 @@ func readBoundedFile(filename string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() {
+		// This file is read-only. ReadAll reports any read failure.
+		_ = file.Close()
+	}()
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, err
@@ -322,7 +325,11 @@ func registryRequest(ctx context.Context, client *http.Client, endpoint, accept,
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	defer response.Body.Close()
+	defer func() {
+		// Reading the body above the size limit or encountering a read error
+		// is handled by the read path. Closing releases the stream.
+		_ = response.Body.Close()
+	}()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxRegistryResponse+1))
 	if err != nil {
 		return nil, nil, 0, err
@@ -359,7 +366,7 @@ func registryToken(ctx context.Context, client *http.Client, base *url.URL, chal
 		return "", err
 	}
 	if status != http.StatusOK {
-		return "", fmt.Errorf("Quay token request returned HTTP %d", status)
+		return "", fmt.Errorf("registry returned HTTP %d for the Quay token request", status)
 	}
 	var token struct {
 		Token       string `json:"token"`
@@ -372,7 +379,7 @@ func registryToken(ctx context.Context, client *http.Client, base *url.URL, chal
 		token.Token = token.AccessToken
 	}
 	if token.Token == "" {
-		return "", fmt.Errorf("Quay returned an empty pull token")
+		return "", fmt.Errorf("registry returned an empty Quay pull token")
 	}
 	return token.Token, nil
 }

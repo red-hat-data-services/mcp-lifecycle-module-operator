@@ -122,11 +122,11 @@ func (m *MCPLifecycleOperator) GetStatus() *platformcommon.Status {
 }
 
 func (m *MCPLifecycleOperator) GetConditions() []platformcommon.Condition {
-	return m.Status.Status.Conditions
+	return m.Status.Conditions
 }
 
 func (m *MCPLifecycleOperator) SetConditions(conditions []platformcommon.Condition) {
-	m.Status.Status.Conditions = conditions
+	m.Status.Conditions = conditions
 }
 
 func (m *MCPLifecycleOperator) GetReleaseStatus() *platformcommon.ComponentReleaseStatus {
@@ -135,8 +135,4 @@ func (m *MCPLifecycleOperator) GetReleaseStatus() *platformcommon.ComponentRelea
 
 func (m *MCPLifecycleOperator) SetReleaseStatus(s platformcommon.ComponentReleaseStatus) {
 	m.Status.ComponentReleaseStatus = s
-}
-
-func init() {
-	SchemeBuilder.Register(&MCPLifecycleOperator{}, &MCPLifecycleOperatorList{})
 }
