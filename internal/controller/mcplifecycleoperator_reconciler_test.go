@@ -684,7 +684,7 @@ func TestReconcile_StatusPatch_ReleasesPlatformHeldBackOnFailure(t *testing.T) {
 		t.Fatalf("failed to get updated CR: %v", getErr)
 	}
 
-	releases := updated.Status.ComponentReleaseStatus.Releases
+	releases := updated.Status.Releases
 	if len(releases) != 1 {
 		t.Fatalf("expected 1 release (module only, platform held back), got %d: %+v", len(releases), releases)
 	}
@@ -731,7 +731,7 @@ func TestReconcile_StatusPatch_NoPlatformConfigMap(t *testing.T) {
 
 	// The platform release is gated on status.distribution, which a failed
 	// reconcile never advances, so only the module's own release is recorded.
-	releases := updated.Status.ComponentReleaseStatus.Releases
+	releases := updated.Status.Releases
 	if len(releases) != 1 {
 		t.Fatalf("expected 1 release (module only, platform held back), got %d: %+v", len(releases), releases)
 	}
@@ -767,7 +767,7 @@ func TestReconcile_StatusPatch_ReleasesPlatformSetOnSuccess(t *testing.T) {
 		t.Fatalf("failed to get updated CR: %v", getErr)
 	}
 
-	releases := updated.Status.ComponentReleaseStatus.Releases
+	releases := updated.Status.Releases
 	releasesByName := make(map[string]platformcommon.ComponentRelease, len(releases))
 	for _, rel := range releases {
 		releasesByName[rel.Name] = rel
@@ -998,7 +998,7 @@ func TestReconcile_PlatformVersionUpdate(t *testing.T) {
 	}
 
 	releasesByName := make(map[string]platformcommon.ComponentRelease)
-	for _, rel := range updated.Status.ComponentReleaseStatus.Releases {
+	for _, rel := range updated.Status.Releases {
 		releasesByName[rel.Name] = rel
 	}
 	if v := releasesByName[platformReleaseName].Version; v != "2.20.0" {
@@ -1021,7 +1021,7 @@ func TestReconcile_PlatformVersionUpdate(t *testing.T) {
 	}
 
 	releasesByName = make(map[string]platformcommon.ComponentRelease)
-	for _, rel := range updated.Status.ComponentReleaseStatus.Releases {
+	for _, rel := range updated.Status.Releases {
 		releasesByName[rel.Name] = rel
 	}
 	if v := releasesByName[platformReleaseName].Version; v != "2.21.0" {

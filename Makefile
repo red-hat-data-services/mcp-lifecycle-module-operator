@@ -214,3 +214,5 @@ mv $(1) $(1)-$(3) ;\
 } ;\
 ln -sf $(1)-$(3) $(1)
 endef
+
+include hack/lint-manifests.mk
