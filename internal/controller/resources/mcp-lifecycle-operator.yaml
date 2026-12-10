@@ -8013,6 +8013,11 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
+  annotations:
+    ignore-check.kube-linter.io/access-to-create-pods: The MCPServer controller creates
+      workload Deployments, which create Pods.
+    ignore-check.kube-linter.io/access-to-secrets: The MCPServer controller reads
+      referenced Secrets for configuration and TLS.
   labels:
     app.kubernetes.io/managed-by: kustomize
     app.kubernetes.io/name: mcp-lifecycle-operator
@@ -8127,7 +8132,7 @@ spec:
               fieldPath: metadata.namespace
         - name: GOMEMLIMIT
           value: 460MiB
-        image: quay.io/opendatahub/odh-mcp-lifecycle-operator@sha256:99b8923cd5910537b84305a3260d8bd540c4ad2fe8fe6a803688c8fc2e348f72
+        image: quay.io/opendatahub/odh-mcp-lifecycle-operator@sha256:8226a691339b1c4f4a7bf05e02b6b5d1c4188879a758bb09ba757b69743d865f
         livenessProbe:
           httpGet:
             path: /healthz
@@ -8138,6 +8143,9 @@ spec:
         ports:
         - containerPort: 9443
           name: webhook-server
+          protocol: TCP
+        - containerPort: 8081
+          name: health
           protocol: TCP
         readinessProbe:
           httpGet:
