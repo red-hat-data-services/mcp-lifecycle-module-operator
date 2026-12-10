@@ -214,7 +214,7 @@ func (r *MCPLifecycleOperatorReconciler) Reconcile(ctx context.Context, req ctrl
 	}
 
 	if reconcileErr == nil {
-		log.Info("Reconciliation complete", "phase", cr.Status.Status.Phase)
+		log.Info("Reconciliation complete", "phase", cr.Status.Phase)
 	}
 
 	return result, reconcileErr
@@ -382,8 +382,8 @@ func (r *MCPLifecycleOperatorReconciler) reconcile(ctx context.Context, cr *v1al
 // phase, and release metadata are always written — regardless of whether the
 // reconciliation succeeded or failed.
 func (r *MCPLifecycleOperatorReconciler) updateBaseStatus(cr *v1alpha1.MCPLifecycleOperator, cm *v1alpha1.ConditionsManager, pc platformConfig) {
-	cr.Status.Status.ObservedGeneration = cr.Generation
-	cr.Status.Status.Phase = cm.Phase()
+	cr.Status.ObservedGeneration = cr.Generation
+	cr.Status.Phase = cm.Phase()
 
 	if pc.Available {
 		r.setReleases(cr)

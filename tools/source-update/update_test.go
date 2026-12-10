@@ -61,7 +61,7 @@ func TestUpdateResolutionAndGenerationFailuresLeaveRootUntouched(t *testing.T) {
 		wantImage, wantGeneration     bool
 	}{
 		{name: "module query", queryErr: true, wantError: "injected module query failure"},
-		{name: "origin mismatch", badOrigin: true, wantError: "Go resolved " + fork + "@" + imageTestSource + " to source " + strings.Repeat("f", 40)},
+		{name: "origin mismatch", badOrigin: true, wantError: "module " + fork + "@" + imageTestSource + " resolved to source " + strings.Repeat("f", 40)},
 		{name: "image lookup", imageErr: true, wantError: "injected image lookup failure", wantImage: true},
 		{name: "generation", generate: true, wantError: "injected generation failure", wantImage: true, wantGeneration: true},
 	} {
