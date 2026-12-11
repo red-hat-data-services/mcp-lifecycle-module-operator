@@ -21,7 +21,7 @@ RUN make build GO_BUILD_ENV="GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH}"
 # -----------------------------------------------------------------------------
 # Crypto policy stage (throwaway – python3 stays out of the final image)
 # -----------------------------------------------------------------------------
-FROM registry.access.redhat.com/ubi9/ubi-minimal@sha256:d529488be6796da23a6957df54c1ba7319372de0b1e35f941626998ccdbcfa2b AS crypto-policy
+FROM registry.access.redhat.com/ubi9/ubi-minimal@sha256:597d58634e145d840c1508f8c4997e4b3e3a946447f50ab45324ebfcc4769e69 AS crypto-policy
 
 RUN microdnf install -y crypto-policies-scripts && \
     update-crypto-policies --set DEFAULT:PQ --no-reload
@@ -29,7 +29,7 @@ RUN microdnf install -y crypto-policies-scripts && \
 # -----------------------------------------------------------------------------
 # Runtime stage
 # -----------------------------------------------------------------------------
-FROM registry.access.redhat.com/ubi9/ubi-minimal@sha256:d529488be6796da23a6957df54c1ba7319372de0b1e35f941626998ccdbcfa2b
+FROM registry.access.redhat.com/ubi9/ubi-minimal@sha256:597d58634e145d840c1508f8c4997e4b3e3a946447f50ab45324ebfcc4769e69
 
 COPY --from=crypto-policy /etc/crypto-policies /etc/crypto-policies
 
