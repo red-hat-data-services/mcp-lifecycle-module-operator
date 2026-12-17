@@ -2,6 +2,8 @@ module github.com/opendatahub-io/mcp-lifecycle-module-operator
 
 go 1.27.0
 
+toolchain go1.27.5
+
 require (
 	github.com/go-logr/logr v1.4.4
 	github.com/kubernetes-sigs/mcp-lifecycle-operator v0.0.0
