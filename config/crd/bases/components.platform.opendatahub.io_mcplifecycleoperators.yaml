@@ -104,6 +104,23 @@ spec:
                       - name
                       - namespace
                       type: object
+                    guardrails:
+                      description: |-
+                        Guardrails describes the guardrails state. Nil when no GuardrailsResolved
+                        condition has been reported on the MCPGatewayExtension.
+                      properties:
+                        message:
+                          description: Message is the human-readable message from
+                            the GuardrailsResolved condition.
+                          maxLength: 32768
+                          type: string
+                        resolved:
+                          description: Resolved indicates whether the GuardrailsResolved
+                            condition is True.
+                          type: boolean
+                      required:
+                      - resolved
+                      type: object
                     name:
                       description: Name is the name of the MCPGatewayExtension resource.
                       type: string

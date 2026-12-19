@@ -1,4 +1,4 @@
 {
-  "sourceCommit": "e278eaf43046e80297b032f26f99f23aab0233a7",
-  "image": "quay.io/opendatahub/odh-mcp-lifecycle-operator@sha256:eb7447c07dfd4ebe492a37ea7579f8bc43931093c56af41e63cc615f5d57627e"
+  "sourceCommit": "34d4b004010304f45450ee2f959214aa701d05d6",
+  "image": "quay.io/opendatahub/odh-mcp-lifecycle-operator@sha256:3934ba42a5f33b41b6070fe7d8ad347709092640e36406e60ef456d52d3c67eb"
 }

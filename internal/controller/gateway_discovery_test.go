@@ -36,13 +36,34 @@ var gatewayListKinds = map[schema.GroupVersionResource]string{
 	gatewayGVR:             "GatewayList",
 }
 
-func newMCPGatewayExtension(namespace, name, gwName, gwNamespace, sectionName string, ready bool) *unstructured.Unstructured {
+type mcpGatewayExtensionOption func(map[string]interface{})
+
+func withGuardrailsResolved(status bool, message string) mcpGatewayExtensionOption {
+	return func(obj map[string]interface{}) {
+		statusStr := "False"
+		if status {
+			statusStr = "True"
+		}
+		statusMap := obj["status"].(map[string]interface{})
+		conditions := statusMap["conditions"].([]interface{})
+		cond := map[string]interface{}{
+			"type":   "GuardrailsResolved",
+			"status": statusStr,
+		}
+		if message != "" {
+			cond["message"] = message
+		}
+		statusMap["conditions"] = append(conditions, cond)
+	}
+}
+
+func newMCPGatewayExtension(namespace, name, gwName, gwNamespace, sectionName string, ready bool, opts ...mcpGatewayExtensionOption) *unstructured.Unstructured {
 	readyStatus := "False"
 	if ready {
 		readyStatus = "True"
 	}
 
-	return &unstructured.Unstructured{Object: map[string]interface{}{
+	obj := map[string]interface{}{
 		"apiVersion": "mcp.kuadrant.io/v1",
 		"kind":       "MCPGatewayExtension",
 		"metadata":   map[string]interface{}{"namespace": namespace, "name": name},
@@ -63,7 +84,13 @@ func newMCPGatewayExtension(namespace, name, gwName, gwNamespace, sectionName st
 				},
 			},
 		},
-	}}
+	}
+
+	for _, opt := range opts {
+		opt(obj)
+	}
+
+	return &unstructured.Unstructured{Object: obj}
 }
 
 func newGateway(namespace, name string, listeners ...string) *unstructured.Unstructured {
@@ -500,5 +527,97 @@ func TestIsConditionTrue(t *testing.T) {
 	}
 	if isConditionTrue(conditions, "Missing") {
 		t.Error("expected missing condition to be false")
+	}
+}
+
+func TestDiscoverMCPGateways_GuardrailsResolved(t *testing.T) {
+	mcpge := newMCPGatewayExtension("ns1", "my-ext", "my-gw", "ns1", "mcp", true,
+		withGuardrailsResolved(true, "all guardrails passed"))
+	gw := newGateway("ns1", "my-gw", "mcp")
+
+	cli := fake.NewClientBuilder().
+		WithScheme(testScheme).
+		WithObjects(mcpGatewayExtensionCRD()).
+		Build()
+
+	r := &MCPLifecycleOperatorReconciler{
+		Client:        cli,
+		DynamicClient: newFakeDynamicForGateways(mcpge, gw),
+	}
+
+	result, err := r.discoverMCPGateways(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("expected 1 entry, got %d", len(result))
+	}
+	if result[0].Guardrails == nil {
+		t.Fatal("expected Guardrails to be set")
+	}
+	if !result[0].Guardrails.Resolved {
+		t.Error("expected Guardrails.Resolved=true")
+	}
+	if result[0].Guardrails.Message != "all guardrails passed" {
+		t.Errorf("unexpected Guardrails.Message: %s", result[0].Guardrails.Message)
+	}
+}
+
+func TestDiscoverMCPGateways_GuardrailsNotResolved(t *testing.T) {
+	mcpge := newMCPGatewayExtension("ns1", "my-ext", "my-gw", "ns1", "mcp", true,
+		withGuardrailsResolved(false, "guardrail policy not met"))
+	gw := newGateway("ns1", "my-gw", "mcp")
+
+	cli := fake.NewClientBuilder().
+		WithScheme(testScheme).
+		WithObjects(mcpGatewayExtensionCRD()).
+		Build()
+
+	r := &MCPLifecycleOperatorReconciler{
+		Client:        cli,
+		DynamicClient: newFakeDynamicForGateways(mcpge, gw),
+	}
+
+	result, err := r.discoverMCPGateways(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("expected 1 entry, got %d", len(result))
+	}
+	if result[0].Guardrails == nil {
+		t.Fatal("expected Guardrails to be set")
+	}
+	if result[0].Guardrails.Resolved {
+		t.Error("expected Guardrails.Resolved=false")
+	}
+	if result[0].Guardrails.Message != "guardrail policy not met" {
+		t.Errorf("unexpected Guardrails.Message: %s", result[0].Guardrails.Message)
+	}
+}
+
+func TestDiscoverMCPGateways_NoGuardrailsCondition(t *testing.T) {
+	mcpge := newMCPGatewayExtension("ns1", "my-ext", "my-gw", "ns1", "mcp", true)
+	gw := newGateway("ns1", "my-gw", "mcp")
+
+	cli := fake.NewClientBuilder().
+		WithScheme(testScheme).
+		WithObjects(mcpGatewayExtensionCRD()).
+		Build()
+
+	r := &MCPLifecycleOperatorReconciler{
+		Client:        cli,
+		DynamicClient: newFakeDynamicForGateways(mcpge, gw),
+	}
+
+	result, err := r.discoverMCPGateways(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("expected 1 entry, got %d", len(result))
+	}
+	if result[0].Guardrails != nil {
+		t.Errorf("expected Guardrails to be nil when no condition present, got %+v", result[0].Guardrails)
 	}
 }

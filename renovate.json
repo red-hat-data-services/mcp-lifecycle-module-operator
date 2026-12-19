@@ -16,15 +16,9 @@
   "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
     {
-      "description": "Allow image lookups so MintMaker can identify CVE-fixing digest updates",
+      "description": "Allow Konflux Dockerfile image updates on release branches",
       "matchManagers": ["dockerfile"],
       "enabled": true
-    },
-    {
-      "description": "Suppress ordinary image updates after lookup; MintMaker vulnerability alerts force-enable CVE fixes",
-      "matchManagers": ["dockerfile"],
-      "matchJsonata": ["$exists(updateType)"],
-      "enabled": false
     },
     {
       "description": "Disable RPM updates outside releases that use RPM lockfiles",

@@ -1,4 +1,4 @@
-# AGENT.md
+# AGENTS.md
 
 ## Always Keep in Mind
 
@@ -63,3 +63,11 @@ Read these files to understand the project setup, conventions, and development w
 - `CONTRIBUTING.md` - development setup, make targets, testing, CI workflows
 
 After implementing a feature or making significant changes, check whether these docs need updating. The CR reference table in README.md must stay in sync with `api/v1alpha1/mcplifecycleoperator_types.go`.
+
+## Skills
+
+- [mcplo-module-configure](.agents/skills/mcplo-module-configure/SKILL.md) - Configure the module through the platform or in a standalone installation.
+- [mcplo-module-troubleshoot](.agents/skills/mcplo-module-troubleshoot/SKILL.md) - Diagnose failures across the platform operator, module, and operand.
+
+The skills live in `.agents/skills`. The `.claude/skills` symlink exposes the
+same directory to Claude Code.
