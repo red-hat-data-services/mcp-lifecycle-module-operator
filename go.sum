@@ -288,8 +288,8 @@ github.com/onsi/gomega v1.7.1/go.mod h1:XdKZgCCFLUoM/7CFJVPcG8C1xQ1AJ0vpAezJrB7J
 github.com/onsi/gomega v1.10.1/go.mod h1:iN09h71vgCQne3DLsj+A5owkum+a2tYe+TOCB1ybHNo=
 github.com/onsi/gomega v1.45.0 h1:xpeWdsohlUzRxFUutPre5uxBMq/Nf/P4WjkD652KCsc=
 github.com/onsi/gomega v1.45.0/go.mod h1:vBqSWf+GIMFRzr/kB1YAXm/6xEIPEBSUaxo2FuZUFRo=
-github.com/opendatahub-io/mcp-lifecycle-operator v0.0.0-20261217054835-72142440c36e h1:l+1O3stH7GlglmktZvrlqI5MLSAf/xj1hq40h6zEEC8=
-github.com/opendatahub-io/mcp-lifecycle-operator v0.0.0-20261217054835-72142440c36e/go.mod h1:hHTKVKicYYjIq2tC+Z1nxaQjGtH7syrUu55UdXoZY3c=
+github.com/opendatahub-io/mcp-lifecycle-operator v0.0.0-20261217145328-34d4b0040103 h1:rcdlrhAetbA3Lopbl0CTE/Y1OyHLIaPnrQxM5MkHKr8=
+github.com/opendatahub-io/mcp-lifecycle-operator v0.0.0-20261217145328-34d4b0040103/go.mod h1:hHTKVKicYYjIq2tC+Z1nxaQjGtH7syrUu55UdXoZY3c=
 github.com/opendatahub-io/odh-platform-utilities v0.6.0 h1:diF9LHcd879ElWegajD1TlfGOIJK0eXlQQqortMPsB8=
 github.com/opendatahub-io/odh-platform-utilities v0.6.0/go.mod h1:/yYTo/gyspyobqyy67oS557D8UN9VH1IuixJgfP3qYg=
 github.com/opendatahub-io/odh-platform-utilities/framework v0.6.0 h1:KgA5tcfOn74o08hQXwNM84j87Ppg11jlSfkuUyRB9og=
