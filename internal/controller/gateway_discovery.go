@@ -138,6 +138,13 @@ func (r *MCPLifecycleOperatorReconciler) discoverMCPGateways(ctx context.Context
 			},
 		}
 
+		if gc := findMetaCondition(ext.Status.Conditions, "GuardrailsResolved"); gc != nil {
+			info.Guardrails = &v1alpha1.GuardrailsInfo{
+				Resolved: gc.Status == metav1.ConditionTrue,
+				Message:  gc.Message,
+			}
+		}
+
 		listeners, err := r.resolveGatewayListeners(ctx, gwNamespace, ext.Spec.TargetRef.Name)
 		if err != nil {
 			return nil, err
@@ -208,6 +215,16 @@ func isConditionTrue(conditions []metav1.Condition, condType string) bool {
 	}
 
 	return false
+}
+
+func findMetaCondition(conditions []metav1.Condition, condType string) *metav1.Condition {
+	for i := range conditions {
+		if conditions[i].Type == condType {
+			return &conditions[i]
+		}
+	}
+
+	return nil
 }
 
 func (r *MCPLifecycleOperatorReconciler) tryRegisterGatewayWatches(ctx context.Context) {
