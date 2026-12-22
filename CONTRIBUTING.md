@@ -153,4 +153,4 @@ Additionally, Tekton PipelineRuns in `.tekton/` handle Konflux/Red Hat builds fo
 
 ## AI Agents
 
-See [AGENT.md](AGENT.md) for rules and conventions that AI tools must follow when working on this project.
+See [AGENTS.md](AGENTS.md) for rules and conventions that AI tools must follow when working on this project.
